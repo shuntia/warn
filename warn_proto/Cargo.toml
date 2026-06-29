@@ -1,0 +1,37 @@
+[package]
+name = "warn_proto"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+# `staticlib` -> libwarn_proto.a for C static linking.
+# `cdylib`    -> libwarn_proto.so for C dynamic linking.
+# `rlib`      -> keeps `cargo test` and Rust-crate consumers working.
+crate-type = ["cdylib", "rlib", "staticlib"]
+
+[dependencies]
+ed25519-dalek = { version = "2.2.0", default-features = false }
+thiserror = { version = "2.0.18", default-features = false }
+zerocopy = {
+  version = "0.8.52",
+  default-features = false,
+  features = ["derive"]
+}
+
+[features]
+default = ["std"]
+# Heap-allocating APIs (e.g. `Alert::to_bytes`) without requiring full `std`.
+alloc = ["ed25519-dalek/alloc"]
+# Full standard library: enables `alloc` APIs plus the `std` paths of deps.
+std = ["alloc", "ed25519-dalek/std", "thiserror/std", "zerocopy/std"]
+
+esp32 = ["alloc", "ed25519-dalek/fast"]
+# Provide a `#[global_allocator]` that forwards to the C runtime's `malloc`/`free`.
+# Needed to use the `alloc` string helpers from a standalone `no_std` staticlib
+# linked into a C environment that has libc (e.g. ESP-IDF / newlib). Leave OFF
+# for Rust firmware that already installs an allocator (e.g. esp-alloc).
+libc-alloc = ["alloc"]
+# Define a `#[panic_handler]` (abort) so a `no_std` `staticlib`/`cdylib` can link
+# as a standalone C artifact. Leave OFF when linking into a Rust binary or any
+# context that already provides a panic handler (avoids a duplicate symbol).
+panic-handler = []

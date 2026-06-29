@@ -1,0 +1,10 @@
+[package]
+name = "cap2warn"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+chrono = "0.4.45"
+nom = "8.0.0"
+oasiscap = "0.2.0"
+warn_proto = { path = "../warn_proto" }
