@@ -107,7 +107,6 @@ pub struct WarnAlertFields {
     pub timestamp_s: u64,
     pub event_id: u32,
     pub seq: u16,
-    pub ttl_s: u16,
     pub hazard_major: u8,
     pub hazard_minor: u8,
     pub urgency: u8,
@@ -116,10 +115,6 @@ pub struct WarnAlertFields {
     pub response: u8,
     pub onset_s: u64,
     pub expiry_s: u64,
-    pub effective_time_s: u64,
-    pub epicenter_lat: i32,
-    pub epicenter_lon: i32,
-    pub radius_10m: u16,
     pub key_id: u32,
 }
 
@@ -143,9 +138,9 @@ pub unsafe extern "C" fn is_alert(flags: *const Flags) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn set_alert(flags: *mut Flags, alert: bool) {
     if alert {
-        (unsafe { *flags }).0 |= 1 << 15;
+        unsafe { (*flags).0 |= 1 << 15 };
     } else {
-        (unsafe { *flags }).0 &= !(1 << 15);
+        unsafe { (*flags).0 &= !(1 << 15) };
     }
 }
 
@@ -159,9 +154,9 @@ pub unsafe extern "C" fn is_update(flags: *const Flags) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn set_update(flags: *mut Flags, update: bool) {
     if update {
-        (unsafe { *flags }).0 |= 1 << 14;
+        unsafe { (*flags).0 |= 1 << 14 };
     } else {
-        (unsafe { *flags }).0 &= !(1 << 14);
+        unsafe { (*flags).0 &= !(1 << 14) };
     }
 }
 
@@ -175,9 +170,9 @@ pub unsafe extern "C" fn is_cancel(flags: *const Flags) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn set_cancel(flags: *mut Flags, cancel: bool) {
     if cancel {
-        (unsafe { *flags }).0 |= 1 << 13;
+        unsafe { (*flags).0 |= 1 << 13 };
     } else {
-        (unsafe { *flags }).0 &= !(1 << 13);
+        unsafe { (*flags).0 &= !(1 << 13) };
     }
 }
 
@@ -191,9 +186,9 @@ pub unsafe extern "C" fn is_test(flags: *const Flags) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn set_test(flags: *mut Flags, test: bool) {
     if test {
-        (unsafe { *flags }).0 |= 1 << 12;
+        unsafe { (*flags).0 |= 1 << 12 };
     } else {
-        (unsafe { *flags }).0 &= !(1 << 12);
+        unsafe { (*flags).0 &= !(1 << 12) };
     }
 }
 
@@ -222,7 +217,6 @@ const ZERO_ALERT: Alert<'static> = Alert {
     timestamp_s: 0,
     event_id: 0,
     seq: 0,
-    ttl_s: 0,
     hazard_major: 0,
     hazard_minor: 0,
     urgency: 0,
@@ -231,10 +225,6 @@ const ZERO_ALERT: Alert<'static> = Alert {
     response: 0,
     onset_s: 0,
     expiry_s: 0,
-    effective_time_s: 0,
-    epicenter_lat: 0,
-    epicenter_lon: 0,
-    radius_10m: 0,
     tlv: &[],
     key_id: 0,
     sig: [0u8; WARN_SIG_LEN],
@@ -303,7 +293,6 @@ pub unsafe extern "C" fn warn_alert_encode(
         timestamp_s: f.timestamp_s,
         event_id: f.event_id,
         seq: f.seq,
-        ttl_s: f.ttl_s,
         hazard_major: f.hazard_major,
         hazard_minor: f.hazard_minor,
         urgency: f.urgency,
@@ -312,10 +301,6 @@ pub unsafe extern "C" fn warn_alert_encode(
         response: f.response,
         onset_s: f.onset_s,
         expiry_s: f.expiry_s,
-        effective_time_s: f.effective_time_s,
-        epicenter_lat: f.epicenter_lat,
-        epicenter_lon: f.epicenter_lon,
-        radius_10m: f.radius_10m,
         tlv: tlv_bytes,
         key_id: f.key_id,
         sig: [0u8; WARN_SIG_LEN],
@@ -475,7 +460,6 @@ fn alert_to_fields(a: &Alert<'_>) -> WarnAlertFields {
         timestamp_s: a.timestamp_s,
         event_id: a.event_id,
         seq: a.seq,
-        ttl_s: a.ttl_s,
         hazard_major: a.hazard_major,
         hazard_minor: a.hazard_minor,
         urgency: a.urgency,
@@ -484,10 +468,6 @@ fn alert_to_fields(a: &Alert<'_>) -> WarnAlertFields {
         response: a.response,
         onset_s: a.onset_s,
         expiry_s: a.expiry_s,
-        effective_time_s: a.effective_time_s,
-        epicenter_lat: a.epicenter_lat,
-        epicenter_lon: a.epicenter_lon,
-        radius_10m: a.radius_10m,
         key_id: a.key_id,
     }
 }
@@ -535,7 +515,6 @@ pub struct WarnAncestralInfo {
     pub timestamp_s: u64,
     pub event_id: u32,
     pub seq: u16,
-    pub ttl_s: u16,
     pub hazard_major: u8,
     pub hazard_minor: u8,
     pub urgency: u8,
@@ -544,10 +523,6 @@ pub struct WarnAncestralInfo {
     pub response: u8,
     pub onset_s: u64,
     pub expiry_s: u64,
-    pub effective_time_s: u64,
-    pub epicenter_lat: i32,
-    pub epicenter_lon: i32,
-    pub radius_10m: u16,
 }
 
 impl Default for WarnAncestralInfo {
@@ -567,7 +542,6 @@ impl Default for WarnAncestralInfo {
             timestamp_s: 0,
             event_id: 0,
             seq: 0,
-            ttl_s: 0,
             hazard_major: 0,
             hazard_minor: 0,
             urgency: 0,
@@ -576,10 +550,6 @@ impl Default for WarnAncestralInfo {
             response: 0,
             onset_s: 0,
             expiry_s: 0,
-            effective_time_s: 0,
-            epicenter_lat: 0,
-            epicenter_lon: 0,
-            radius_10m: 0,
         }
     }
 }
@@ -633,7 +603,6 @@ pub unsafe extern "C" fn warn_ancestral_decode(
         info.timestamp_s = a.timestamp_s;
         info.event_id = a.event_id;
         info.seq = a.seq;
-        info.ttl_s = a.ttl_s;
         info.hazard_major = a.hazard_major;
         info.hazard_minor = a.hazard_minor;
         info.urgency = a.urgency;
@@ -642,10 +611,6 @@ pub unsafe extern "C" fn warn_ancestral_decode(
         info.response = a.response;
         info.onset_s = a.onset_s;
         info.expiry_s = a.expiry_s;
-        info.effective_time_s = a.effective_time_s;
-        info.epicenter_lat = a.epicenter_lat;
-        info.epicenter_lon = a.epicenter_lon;
-        info.radius_10m = a.radius_10m;
     }
     unsafe { *out_info = info };
     WarnStatus::Ok
@@ -676,7 +641,6 @@ fn fields_to_alert<'a>(f: &WarnAlertFields, tlv: &'a [u8]) -> Alert<'a> {
         timestamp_s: f.timestamp_s,
         event_id: f.event_id,
         seq: f.seq,
-        ttl_s: f.ttl_s,
         hazard_major: f.hazard_major,
         hazard_minor: f.hazard_minor,
         urgency: f.urgency,
@@ -685,10 +649,6 @@ fn fields_to_alert<'a>(f: &WarnAlertFields, tlv: &'a [u8]) -> Alert<'a> {
         response: f.response,
         onset_s: f.onset_s,
         expiry_s: f.expiry_s,
-        effective_time_s: f.effective_time_s,
-        epicenter_lat: f.epicenter_lat,
-        epicenter_lon: f.epicenter_lon,
-        radius_10m: f.radius_10m,
         tlv,
         key_id: f.key_id,
         sig: [0u8; WARN_SIG_LEN],
@@ -838,6 +798,8 @@ pub enum WarnTlvKind {
     HazardName = 1,
     Polygon = 2,
     Replaces = 3,
+    Same = 4,
+    Circle = 5,
 }
 
 /// A single polygon vertex (lat/lon as fixed-point integers, per spec).
@@ -852,6 +814,8 @@ pub struct WarnPolygonPoint {
 /// - `HazardName`: `name_ptr` (aliases the source buffer) + `name_len` (UTF-8 bytes).
 /// - `Polygon`: `polygon[0..polygon_len]`.
 /// - `Replaces`: `replaces[0..replaces_len]`.
+/// - `Same`: `same[0..same_len]`.
+/// - `Circle`: `circle_lat`, `circle_lon`, `circle_radius_10m`.
 /// - `Unused`: no payload.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -863,6 +827,11 @@ pub struct WarnTlvElement {
     pub polygon_len: usize,
     pub replaces: [u32; 16],
     pub replaces_len: usize,
+    pub same: [u32; 16],
+    pub same_len: usize,
+    pub circle_lat: i32,
+    pub circle_lon: i32,
+    pub circle_radius_10m: u16,
 }
 
 impl Default for WarnTlvElement {
@@ -875,6 +844,11 @@ impl Default for WarnTlvElement {
             polygon_len: 0,
             replaces: [0u32; 16],
             replaces_len: 0,
+            same: [0u32; 16],
+            same_len: 0,
+            circle_lat: 0,
+            circle_lon: 0,
+            circle_radius_10m: 0,
         }
     }
 }
@@ -979,6 +953,18 @@ fn element_to_c(el: TlvElement<'_>) -> WarnTlvElement {
             out.replaces_len = ids.len();
             out.replaces[..ids.len()].copy_from_slice(ids);
         }
+        TlvElement::Same(sm) => {
+            out.kind = WarnTlvKind::Same;
+            let codes = sm.as_slice();
+            out.same_len = codes.len();
+            out.same[..codes.len()].copy_from_slice(codes);
+        }
+        TlvElement::Circle(c) => {
+            out.kind = WarnTlvKind::Circle;
+            out.circle_lat = c.lat;
+            out.circle_lon = c.lon;
+            out.circle_radius_10m = c.radius_10m;
+        }
     }
     out
 }
@@ -995,7 +981,7 @@ fn element_to_c(el: TlvElement<'_>) -> WarnTlvElement {
 #[cfg(feature = "alloc")]
 mod builder {
     use super::{WarnPolygonPoint, WarnStatus};
-    use crate::{PolygonPoint, TlvBuilder};
+    use crate::{Circle, PolygonPoint, TlvBuilder};
     use alloc::boxed::Box;
 
     /// Allocate a new, empty TLV builder. Returns NULL on allocation failure.
@@ -1140,6 +1126,50 @@ mod builder {
             unsafe { core::slice::from_raw_parts(ids, n) }
         };
         match unsafe { &mut *b }.replaces(src) {
+            Ok(_) => WarnStatus::Ok,
+            Err(e) => e.into(),
+        }
+    }
+
+    /// Append a `Same` record from `n` SAME codes (max 16).
+    ///
+    /// # Safety
+    /// `codes` must be valid for `n` elements (or NULL iff `n == 0`); `b` live.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn warn_tlv_builder_same(
+        b: *mut TlvBuilder,
+        codes: *const u32,
+        n: usize,
+    ) -> WarnStatus {
+        if b.is_null() || (codes.is_null() && n != 0) {
+            return WarnStatus::NullPointer;
+        }
+        let src = if n == 0 {
+            &[][..]
+        } else {
+            unsafe { core::slice::from_raw_parts(codes, n) }
+        };
+        match unsafe { &mut *b }.same(src) {
+            Ok(_) => WarnStatus::Ok,
+            Err(e) => e.into(),
+        }
+    }
+
+    /// Append a `Circle` record.
+    ///
+    /// # Safety
+    /// `b` must be live.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn warn_tlv_builder_circle(
+        b: *mut TlvBuilder,
+        lat: i32,
+        lon: i32,
+        radius_10m: u16,
+    ) -> WarnStatus {
+        if b.is_null() {
+            return WarnStatus::NullPointer;
+        }
+        match unsafe { &mut *b }.circle(&Circle::new(lat, lon, radius_10m)) {
             Ok(_) => WarnStatus::Ok,
             Err(e) => e.into(),
         }

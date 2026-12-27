@@ -7,11 +7,10 @@ fn signing_key() -> SigningKey {
 
 fn make_alert<'t>(tlv: &'t [u8]) -> Alert<'t> {
     Alert {
-        flags: 0x8001,
+        flags: Flags(0x8001),
         timestamp_s: 1_700_000_000,
         event_id: 99,
         seq: 3,
-        ttl_s: 3600,
         hazard_major: 1,
         hazard_minor: 2,
         urgency: 3,
@@ -20,10 +19,6 @@ fn make_alert<'t>(tlv: &'t [u8]) -> Alert<'t> {
         response: 6,
         onset_s: 1_700_000_100,
         expiry_s: 1_700_003_600,
-        effective_time_s: 1_700_000_200,
-        epicenter_lat: 37_500_000,
-        epicenter_lon: -122_000_000,
-        radius_10m: 500,
         tlv,
         key_id: 1,
         sig: [0u8; 64],
@@ -72,7 +67,6 @@ fn alert_round_trip_basic() {
     assert_eq!(decoded.timestamp_s, original.timestamp_s);
     assert_eq!(decoded.event_id, original.event_id);
     assert_eq!(decoded.seq, original.seq);
-    assert_eq!(decoded.ttl_s, original.ttl_s);
     assert_eq!(decoded.hazard_major, original.hazard_major);
     assert_eq!(decoded.hazard_minor, original.hazard_minor);
     assert_eq!(decoded.urgency, original.urgency);
@@ -81,24 +75,18 @@ fn alert_round_trip_basic() {
     assert_eq!(decoded.response, original.response);
     assert_eq!(decoded.onset_s, original.onset_s);
     assert_eq!(decoded.expiry_s, original.expiry_s);
-    assert_eq!(decoded.effective_time_s, original.effective_time_s);
-    assert_eq!(decoded.epicenter_lat, original.epicenter_lat);
-    assert_eq!(decoded.epicenter_lon, original.epicenter_lon);
-    assert_eq!(decoded.radius_10m, original.radius_10m);
     assert_eq!(decoded.key_id, original.key_id);
     assert_eq!(decoded.tlv, original.tlv);
 }
 
 #[test]
-fn alert_round_trip_extreme_coords() {
-    let original = Alert {
-        epicenter_lat: i32::MIN,
-        epicenter_lon: i32::MAX,
-        ..make_alert(&[])
-    };
-    let decoded = round_trip(original);
-    assert_eq!(decoded.epicenter_lat, i32::MIN);
-    assert_eq!(decoded.epicenter_lon, i32::MAX);
+fn circle_tlv_round_trip_extreme_coords() {
+    let mut buf = [0u8; 32];
+    let mut w = TlvWriter::new(&mut buf);
+    w.circle(&Circle::new(i32::MIN, i32::MAX, u16::MAX)).unwrap();
+    let bytes = w.finish();
+    let el = TlvReader::new(bytes).next().unwrap().unwrap();
+    assert_eq!(el, TlvElement::Circle(Circle::new(i32::MIN, i32::MAX, u16::MAX)));
 }
 
 #[test]
@@ -107,14 +95,12 @@ fn alert_round_trip_max_timestamps() {
         timestamp_s: u64::MAX,
         onset_s: u64::MAX,
         expiry_s: u64::MAX,
-        effective_time_s: u64::MAX,
         ..make_alert(&[])
     };
     let decoded = round_trip(original);
     assert_eq!(decoded.timestamp_s, u64::MAX);
     assert_eq!(decoded.onset_s, u64::MAX);
     assert_eq!(decoded.expiry_s, u64::MAX);
-    assert_eq!(decoded.effective_time_s, u64::MAX);
 }
 
 #[test]
@@ -122,16 +108,12 @@ fn alert_round_trip_zero_fields() {
     let original = Alert {
         event_id: 0,
         seq: 0,
-        ttl_s: 0,
-        radius_10m: 0,
         key_id: 0,
         ..make_alert(&[])
     };
     let decoded = round_trip(original);
     assert_eq!(decoded.event_id, 0);
     assert_eq!(decoded.seq, 0);
-    assert_eq!(decoded.ttl_s, 0);
-    assert_eq!(decoded.radius_10m, 0);
     assert_eq!(decoded.key_id, 0);
 }
 
@@ -438,6 +420,67 @@ fn encode_into_larger_buffer_returns_correct_slice() {
 }
 
 #[test]
+fn same_tlv_round_trip() {
+    let codes: Vec<u32> = (0..16).map(|i| 6000 + i).collect();
+    let mut buf = [0u8; 80];
+    let mut w = TlvWriter::new(&mut buf);
+    w.same(&codes).unwrap();
+    let bytes = w.finish();
+    // 16 codes is the cap and must cost exactly as much as an 8-point polygon,
+    // which is the fallback the spec swaps to beyond 16.
+    assert_eq!(bytes.len(), 2 + 4 * 16);
+    match TlvReader::new(bytes).next().unwrap().unwrap() {
+        TlvElement::Same(sm) => assert_eq!(sm.as_slice(), codes.as_slice()),
+        other => panic!("expected Same, got {other:?}"),
+    }
+    assert!(Same::from_codes(&[0u32; 17]).is_err());
+}
+
+#[test]
+fn ffi_flag_setters_write_through_the_pointer() {
+    use crate::ffi;
+    // Each setter must actually mutate `f`, must be clearable, and must leave
+    // the other three bits alone. The original code mutated a temporary copy,
+    // so every one of these was a silent no-op.
+    type Get = unsafe extern "C" fn(*const ffi::Flags) -> bool;
+    type Set = unsafe extern "C" fn(*mut ffi::Flags, bool);
+    let ops: [(Get, Set); 4] = [
+        (ffi::is_alert, ffi::set_alert),
+        (ffi::is_update, ffi::set_update),
+        (ffi::is_cancel, ffi::set_cancel),
+        (ffi::is_test, ffi::set_test),
+    ];
+
+    for (i, (get, set)) in ops.iter().enumerate() {
+        let mut f = ffi::Flags::default();
+        unsafe { set(&mut f, true) };
+        assert!(unsafe { get(&f) }, "setter {i} did not set the bit");
+        // Independence: nothing else moved.
+        for (j, (other_get, _)) in ops.iter().enumerate() {
+            if i != j {
+                assert!(!unsafe { other_get(&f) }, "setter {i} disturbed bit {j}");
+            }
+        }
+        unsafe { set(&mut f, false) };
+        assert!(!unsafe { get(&f) }, "setter {i} did not clear the bit");
+    }
+
+    // All four together, then cleared one at a time.
+    let mut f = ffi::Flags::default();
+    for (_, set) in ops.iter() {
+        unsafe { set(&mut f, true) };
+    }
+    assert!(ops.iter().all(|(get, _)| unsafe { get(&f) }));
+    assert_eq!(u16::from(crate::Flags::from(f)), 0b1111 << 12);
+}
+
+#[test]
+fn encoded_len_floor_is_112() {
+    // prefix(6) + AlertFixed(38) + key_id(4) + sig(64)
+    assert_eq!(make_alert(&[]).encoded_len(), 112);
+}
+
+#[test]
 fn encoded_len_increases_with_tlv() {
     let len_empty = make_alert(&[]).encoded_len();
     let tlv_payload = [1u8, 3, b'F', b'o', b'o'];
@@ -499,7 +542,7 @@ fn ancestral_peek_alert_recovers_event_id_without_key() {
     assert_eq!(peeked.seq, original.seq);
     assert_eq!(peeked.flags, original.flags);
     assert_eq!(peeked.hazard_major, original.hazard_major);
-    assert_eq!(peeked.epicenter_lat, original.epicenter_lat);
+    assert_eq!(peeked.expiry_s, original.expiry_s);
     assert_eq!(peeked.key_id, original.key_id);
 }
 
@@ -507,7 +550,7 @@ fn ancestral_peek_alert_recovers_event_id_without_key() {
 fn ancestral_peek_alert_none_when_not_alert() {
     // Clear the high "ALERT" flag bit (it's the first body byte's MSB, little-endian).
     let mut original = make_alert(&[]);
-    original.flags = 0x0001;
+    original.flags = Flags(0x0001);
     let encoded = encode_and_decode(&original);
     let ancestral = AncestralWarn::try_from(encoded.as_slice()).unwrap();
     assert!(ancestral.peek_alert().is_none());
@@ -527,10 +570,9 @@ fn ffi_encode_with_key_matches_seed_path() {
     use crate::ffi::*;
     let seed = [42u8; WARN_KEY_LEN];
     let f = WarnAlertFields {
-        flags: 0x8001, timestamp_s: 1_700_000_000, event_id: 99, seq: 3, ttl_s: 3600,
+        flags: ffi::Flags(0x8001), timestamp_s: 1_700_000_000, event_id: 99, seq: 3,
         hazard_major: 1, hazard_minor: 2, urgency: 3, severity: 4, certainty: 5, response: 6,
-        onset_s: 1_700_000_100, expiry_s: 1_700_003_600, effective_time_s: 1_700_000_200,
-        epicenter_lat: 37_500_000, epicenter_lon: -122_000_000, radius_10m: 500, key_id: 1,
+        onset_s: 1_700_000_100, expiry_s: 1_700_003_600, key_id: 1,
     };
     let tlv = [1u8, 2, b'h', b'i'];
     let (mut a, mut b) = ([0u8; 256], [0u8; 256]);

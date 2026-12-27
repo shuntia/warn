@@ -5,6 +5,10 @@ edition = "2024"
 
 [dependencies]
 chrono = "0.4.45"
+compcol = { version = "0.6.6", features = ["gzip", "xz"] }
+erxi.git = "https://github.com/schachmadinejad/erxi"
+geo = "0.33.1"
 nom = "8.0.0"
 oasiscap = "0.2.0"
 warn_proto = { path = "../warn_proto" }
+ed25519-dalek = "2"

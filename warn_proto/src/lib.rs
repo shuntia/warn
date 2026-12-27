@@ -2,16 +2,17 @@
 
 #[cfg(feature = "alloc")]
 extern crate alloc;
-use std::fmt::Display;
+use core::fmt::Display;
 
 #[cfg(feature = "alloc")]
-use alloc::{vec, vec::Vec};
+use alloc::{string::String, string::ToString, vec, vec::Vec};
 
 use ed25519_dalek::{Signature, SignatureError, Signer, SigningKey, VerifyingKey};
 use thiserror::Error;
 use zerocopy::byteorder::little_endian::{I32 as I32le, U16 as U16le, U32 as U32le, U64 as U64le};
 use zerocopy::*;
 
+pub mod codes;
 pub mod consts;
 pub mod ffi;
 
@@ -123,6 +124,11 @@ pub enum TlvElement<'tlv> {
     // Spec limits to 16 alerts
     /// Alerts to replace on client
     Replaces(Replaces),
+    // Spec limits to 16 codes
+    /// SAME area codes covered by the alert.
+    Same(Same),
+    /// Epicenter and affected radius of the alert.
+    Circle(Circle),
 }
 
 #[cfg(feature = "alloc")]
@@ -145,6 +151,11 @@ pub enum TlvElementOwned {
     // Spec limits to 16 alerts
     /// Alerts to replace on client
     Replaces(Replaces),
+    // Spec limits to 16 codes
+    /// SAME area codes covered by the alert.
+    Same(Same),
+    /// Epicenter and affected radius of the alert.
+    Circle(Circle),
 }
 
 #[cfg(feature = "alloc")]
@@ -155,6 +166,8 @@ impl From<TlvElement<'_>> for TlvElementOwned {
             TlvElement::HazardName(s) => TlvElementOwned::HazardName(s.to_string()),
             TlvElement::Polygon(p) => TlvElementOwned::Polygon(p),
             TlvElement::Replaces(r) => TlvElementOwned::Replaces(r),
+            TlvElement::Same(sm) => TlvElementOwned::Same(sm),
+            TlvElement::Circle(c) => TlvElementOwned::Circle(c),
         }
     }
 }
@@ -170,7 +183,7 @@ impl From<ffi::Flags> for Flags {
 }
 
 impl Display for Flags {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "Flags({:#06x})", self.0)
     }
 }
@@ -181,9 +194,9 @@ impl From<u16> for Flags {
     }
 }
 
-impl Into<u16> for Flags {
-    fn into(self) -> u16 {
-        self.0
+impl From<Flags> for u16 {
+    fn from(value: Flags) -> Self {
+        value.0
     }
 }
 
@@ -243,6 +256,20 @@ pub struct Polygon {
     len: usize,
 }
 
+impl Polygon {
+    pub fn from_points(points: &[PolygonPoint]) -> Result<Self, TlvError> {
+        if points.len() > 8 {
+            return Err(TlvError::Format);
+        }
+        let mut inner = [PolygonPoint::default(); 8];
+        inner[..points.len()].copy_from_slice(points);
+        Ok(Self {
+            inner,
+            len: points.len(),
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Replaces {
     inner: [u32; 16],
@@ -250,7 +277,47 @@ pub struct Replaces {
 }
 
 impl Replaces {
+    /// Build from alert IDs. The spec caps this at 16.
+    pub fn from_ids(ids: &[u32]) -> Result<Self, TlvError> {
+        if ids.len() > 16 {
+            return Err(TlvError::Format);
+        }
+        let mut inner = [0u32; 16];
+        inner[..ids.len()].copy_from_slice(ids);
+        Ok(Self {
+            inner,
+            len: ids.len(),
+        })
+    }
+
     /// The alert IDs to replace, without the unused tail of the backing array.
+    pub fn as_slice(&self) -> &[u32] {
+        &self.inner[..self.len]
+    }
+}
+
+/// Up to 16 SAME area codes (6 digits each, so they fit a `u32`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Same {
+    inner: [u32; 16],
+    len: usize,
+}
+
+impl Same {
+    /// Build from SAME codes. The spec caps this at 16.
+    pub fn from_codes(codes: &[u32]) -> Result<Self, TlvError> {
+        if codes.len() > 16 {
+            return Err(TlvError::Format);
+        }
+        let mut inner = [0u32; 16];
+        inner[..codes.len()].copy_from_slice(codes);
+        Ok(Self {
+            inner,
+            len: codes.len(),
+        })
+    }
+
+    /// The SAME codes, without the unused tail of the backing array.
     pub fn as_slice(&self) -> &[u32] {
         &self.inner[..self.len]
     }
@@ -283,8 +350,8 @@ pub struct PolygonPointLayout {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct PolygonPoint {
-    lat: i32,
-    lon: i32,
+    pub lat: i32,
+    pub lon: i32,
 }
 
 impl PolygonPoint {
@@ -306,6 +373,55 @@ impl From<PolygonPointLayout> for PolygonPoint {
         Self {
             lat: value.lat.get(),
             lon: value.lon.get(),
+        }
+    }
+}
+
+/// Wire layout of a [`Circle`].
+#[derive(
+    FromBytes, IntoBytes, KnownLayout, Immutable, Clone, Copy, Debug, Default, PartialEq, Eq, Hash,
+)]
+#[repr(C)]
+pub struct CircleLayout {
+    lat: I32le,
+    lon: I32le,
+    radius_10m: U16le,
+}
+
+/// Epicenter (100-nanodegree units) and affected radius (10 m units).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Circle {
+    pub lat: i32,
+    pub lon: i32,
+    pub radius_10m: u16,
+}
+
+impl Circle {
+    pub fn new(lat: i32, lon: i32, radius_10m: u16) -> Self {
+        Self {
+            lat,
+            lon,
+            radius_10m,
+        }
+    }
+}
+
+impl From<CircleLayout> for Circle {
+    fn from(value: CircleLayout) -> Self {
+        Self {
+            lat: value.lat.get(),
+            lon: value.lon.get(),
+            radius_10m: value.radius_10m.get(),
+        }
+    }
+}
+
+impl From<Circle> for CircleLayout {
+    fn from(value: Circle) -> Self {
+        Self {
+            lat: I32le::new(value.lat),
+            lon: I32le::new(value.lon),
+            radius_10m: U16le::new(value.radius_10m),
         }
     }
 }
@@ -386,6 +502,25 @@ impl<'buf> TlvWriter<'buf> {
             n += size_of::<U32le>();
         }
         self.push(3, &body[..n])
+    }
+
+    /// Append a `Same` record. The spec caps this at 16 codes.
+    pub fn same(&mut self, codes: &[u32]) -> Result<&mut Self, TlvError> {
+        if codes.len() > 16 {
+            return Err(TlvError::Format);
+        }
+        let mut body = [0u8; 16 * size_of::<U32le>()];
+        let mut n = 0;
+        for c in codes {
+            body[n..n + size_of::<U32le>()].copy_from_slice(U32le::new(*c).as_bytes());
+            n += size_of::<U32le>();
+        }
+        self.push(4, &body[..n])
+    }
+
+    /// Append a `Circle` record.
+    pub fn circle(&mut self, circle: &Circle) -> Result<&mut Self, TlvError> {
+        self.push(5, CircleLayout::from(*circle).as_bytes())
     }
 
     /// Consume the writer and return the buffer it wrote.
@@ -497,6 +632,25 @@ impl TlvBuilder {
         }
         self.push(3, &body[..n])
     }
+
+    /// Append a `Same` record. The spec caps this at 16 codes.
+    pub fn same(&mut self, codes: &[u32]) -> Result<&mut Self, TlvError> {
+        if codes.len() > 16 {
+            return Err(TlvError::Format);
+        }
+        let mut body = [0u8; 16 * size_of::<U32le>()];
+        let mut n = 0;
+        for c in codes {
+            body[n..n + size_of::<U32le>()].copy_from_slice(U32le::new(*c).as_bytes());
+            n += size_of::<U32le>();
+        }
+        self.push(4, &body[..n])
+    }
+
+    /// Append a `Circle` record.
+    pub fn circle(&mut self, circle: &Circle) -> Result<&mut Self, TlvError> {
+        self.push(5, CircleLayout::from(*circle).as_bytes())
+    }
 }
 
 impl<'tlv> Iterator for TlvReader<'tlv> {
@@ -572,6 +726,38 @@ impl<'tlv> Iterator for TlvReader<'tlv> {
                     }
                 }
             }
+            // SAME area codes
+            4 => {
+                if size > 16 * size_of::<U32le>() || !size.is_multiple_of(size_of::<U32le>()) {
+                    Some(Err(TlvError::Format))
+                } else {
+                    match <[U32le]>::ref_from_bytes(&self.inner[content_idx..content_idx + size]) {
+                        Ok(codes) => {
+                            let mut same = [0u32; 16];
+                            for (dst, src) in same.iter_mut().zip(codes) {
+                                *dst = src.get();
+                            }
+                            Some(Ok(TlvElement::Same(Same {
+                                len: codes.len(),
+                                inner: same,
+                            })))
+                        }
+                        Err(_) => Some(Err(TlvError::Format)),
+                    }
+                }
+            }
+            // Epicenter and affected radius
+            5 => {
+                if size != size_of::<CircleLayout>() {
+                    Some(Err(TlvError::Format))
+                } else {
+                    match CircleLayout::ref_from_bytes(&self.inner[content_idx..content_idx + size])
+                    {
+                        Ok(layout) => Some(Ok(TlvElement::Circle((*layout).into()))),
+                        Err(_) => Some(Err(TlvError::Format)),
+                    }
+                }
+            }
             _ => Some(Err(TlvError::Variant)),
         };
         self.current += size + 2;
@@ -588,7 +774,6 @@ pub struct Alert<'tlv> {
     pub timestamp_s: u64,
     pub event_id: u32,
     pub seq: u16,
-    pub ttl_s: u16,
     pub hazard_major: u8,
     pub hazard_minor: u8,
     pub urgency: u8,
@@ -597,10 +782,6 @@ pub struct Alert<'tlv> {
     pub response: u8,
     pub onset_s: u64,
     pub expiry_s: u64,
-    pub effective_time_s: u64,
-    pub epicenter_lat: i32,
-    pub epicenter_lon: i32,
-    pub radius_10m: u16,
     pub tlv: &'tlv [u8],
     pub key_id: u32,
     pub sig: [u8; 64],
@@ -614,7 +795,6 @@ pub struct AlertOwned {
     pub timestamp_s: u64,
     pub event_id: u32,
     pub seq: u16,
-    pub ttl_s: u16,
     pub hazard_major: u8,
     pub hazard_minor: u8,
     pub urgency: u8,
@@ -623,10 +803,6 @@ pub struct AlertOwned {
     pub response: u8,
     pub onset_s: u64,
     pub expiry_s: u64,
-    pub effective_time_s: u64,
-    pub epicenter_lat: i32,
-    pub epicenter_lon: i32,
-    pub radius_10m: u16,
     pub tlv: Vec<TlvElementOwned>,
     pub key_id: u32,
     pub sig: [u8; 64],
@@ -645,7 +821,6 @@ impl From<Alert<'_>> for AlertOwned {
             timestamp_s: value.timestamp_s,
             event_id: value.event_id,
             seq: value.seq,
-            ttl_s: value.ttl_s,
             hazard_major: value.hazard_major,
             hazard_minor: value.hazard_minor,
             urgency: value.urgency,
@@ -654,10 +829,6 @@ impl From<Alert<'_>> for AlertOwned {
             response: value.response,
             onset_s: value.onset_s,
             expiry_s: value.expiry_s,
-            effective_time_s: value.effective_time_s,
-            epicenter_lat: value.epicenter_lat,
-            epicenter_lon: value.epicenter_lon,
-            radius_10m: value.radius_10m,
             tlv,
             key_id: value.key_id,
             sig: value.sig,
@@ -683,7 +854,6 @@ struct AlertFixed {
     timestamp_s: U64le,
     event_id: U32le,
     seq: U16le,
-    ttl_s: U16le,
     hazard_major: u8,
     hazard_minor: u8,
     urgency: u8,
@@ -692,10 +862,6 @@ struct AlertFixed {
     response: u8,
     onset_s: U64le,
     expiry_s: U64le,
-    effective_time_s: U64le,
-    epicenter_lat: I32le,
-    epicenter_lon: I32le,
-    radius_10m: U16le,
 }
 
 #[derive(TryFromBytes, Immutable, KnownLayout, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -917,7 +1083,6 @@ impl<'payload> AncestralWarn<'payload> {
             timestamp_s: f.timestamp_s.get(),
             event_id: f.event_id.get(),
             seq: f.seq.get(),
-            ttl_s: f.ttl_s.get(),
             hazard_major: f.hazard_major,
             hazard_minor: f.hazard_minor,
             urgency: f.urgency,
@@ -926,10 +1091,6 @@ impl<'payload> AncestralWarn<'payload> {
             response: f.response,
             onset_s: f.onset_s.get(),
             expiry_s: f.expiry_s.get(),
-            effective_time_s: f.effective_time_s.get(),
-            epicenter_lat: f.epicenter_lat.get(),
-            epicenter_lon: f.epicenter_lon.get(),
-            radius_10m: f.radius_10m.get(),
             tlv,
             key_id: self.key_id,
             sig: self.sig,
@@ -1007,7 +1168,6 @@ impl Alert<'_> {
             timestamp_s: U64le::new(self.timestamp_s),
             event_id: U32le::new(self.event_id),
             seq: U16le::new(self.seq),
-            ttl_s: U16le::new(self.ttl_s),
             hazard_major: self.hazard_major,
             hazard_minor: self.hazard_minor,
             urgency: self.urgency,
@@ -1016,10 +1176,6 @@ impl Alert<'_> {
             response: self.response,
             onset_s: U64le::new(self.onset_s),
             expiry_s: U64le::new(self.expiry_s),
-            effective_time_s: U64le::new(self.effective_time_s),
-            epicenter_lat: I32le::new(self.epicenter_lat),
-            epicenter_lon: I32le::new(self.epicenter_lon),
-            radius_10m: U16le::new(self.radius_10m),
         }
     }
 }
@@ -1072,6 +1228,25 @@ impl core::fmt::Display for Replaces {
     }
 }
 
+impl core::fmt::Display for Same {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("[")?;
+        for (i, c) in self.as_slice().iter().enumerate() {
+            if i > 0 {
+                f.write_str(", ")?;
+            }
+            write!(f, "{c:06}")?;
+        }
+        f.write_str("]")
+    }
+}
+
+impl core::fmt::Display for Circle {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "(({}, {}), r={}x10m)", self.lat, self.lon, self.radius_10m)
+    }
+}
+
 impl core::fmt::Display for TlvElement<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
@@ -1079,6 +1254,8 @@ impl core::fmt::Display for TlvElement<'_> {
             TlvElement::HazardName(s) => write!(f, "HazardName({s:?})"),
             TlvElement::Polygon(p) => write!(f, "Polygon{p}"),
             TlvElement::Replaces(r) => write!(f, "Replaces{r}"),
+            TlvElement::Same(sm) => write!(f, "Same{sm}"),
+            TlvElement::Circle(c) => write!(f, "Circle{c}"),
         }
     }
 }
@@ -1090,6 +1267,8 @@ impl core::fmt::Display for TlvElementOwned {
             TlvElementOwned::HazardName(s) => write!(f, "HazardName({s:?})"),
             TlvElementOwned::Polygon(p) => write!(f, "Polygon{p}"),
             TlvElementOwned::Replaces(r) => write!(f, "Replaces{r}"),
+            TlvElementOwned::Same(sm) => write!(f, "Same{sm}"),
+            TlvElementOwned::Circle(c) => write!(f, "Circle{c}"),
         }
     }
 }
@@ -1110,17 +1289,9 @@ impl core::fmt::Display for Alert<'_> {
             writeln!(f, "  severity : {}", self.severity)?;
             writeln!(f, "  certainty: {}", self.certainty)?;
             writeln!(f, "  response : {}", self.response)?;
-            writeln!(
-                f,
-                "  epicenter: ({}, {})",
-                self.epicenter_lat, self.epicenter_lon
-            )?;
-            writeln!(f, "  radius   : {} (x10 m)", self.radius_10m)?;
-            writeln!(f, "  ttl      : {} s", self.ttl_s)?;
             writeln!(f, "  timestamp: {} s", self.timestamp_s)?;
             writeln!(f, "  onset    : {} s", self.onset_s)?;
             writeln!(f, "  expiry   : {} s", self.expiry_s)?;
-            writeln!(f, "  effective: {} s", self.effective_time_s)?;
             writeln!(f, "  key_id   : 0x{:08x}", self.key_id)?;
             write!(f, "  tlv      : {} byte(s)", self.tlv.len())?;
             for el in self.tlvs() {
@@ -1135,8 +1306,7 @@ impl core::fmt::Display for Alert<'_> {
             write!(
                 f,
                 "WARN v{} ALERT event=0x{:08x} seq={} flags={} hazard={}.{} \
-                 urg={} sev={} cert={} resp={} epicenter=({},{}) radius={}x10m ttl={}s \
-                 ts={} key=0x{:08x} tlv[{}B]",
+                 urg={} sev={} cert={} resp={} ts={} key=0x{:08x} tlv[{}B]",
                 consts::VERSION,
                 self.event_id,
                 self.seq,
@@ -1147,10 +1317,6 @@ impl core::fmt::Display for Alert<'_> {
                 self.severity,
                 self.certainty,
                 self.response,
-                self.epicenter_lat,
-                self.epicenter_lon,
-                self.radius_10m,
-                self.ttl_s,
                 self.timestamp_s,
                 self.key_id,
                 self.tlv.len(),
@@ -1182,17 +1348,9 @@ impl core::fmt::Display for AlertOwned {
             writeln!(f, "  severity : {}", self.severity)?;
             writeln!(f, "  certainty: {}", self.certainty)?;
             writeln!(f, "  response : {}", self.response)?;
-            writeln!(
-                f,
-                "  epicenter: ({}, {})",
-                self.epicenter_lat, self.epicenter_lon
-            )?;
-            writeln!(f, "  radius   : {} (x10 m)", self.radius_10m)?;
-            writeln!(f, "  ttl      : {} s", self.ttl_s)?;
             writeln!(f, "  timestamp: {} s", self.timestamp_s)?;
             writeln!(f, "  onset    : {} s", self.onset_s)?;
             writeln!(f, "  expiry   : {} s", self.expiry_s)?;
-            writeln!(f, "  effective: {} s", self.effective_time_s)?;
             writeln!(f, "  key_id   : 0x{:08x}", self.key_id)?;
             write!(f, "  tlv      : {} byte(s)", self.tlv.len())?;
             for el in self.tlv.iter() {
@@ -1203,8 +1361,7 @@ impl core::fmt::Display for AlertOwned {
             write!(
                 f,
                 "WARN v{} ALERT event=0x{:08x} seq={} flags={} hazard={}.{} \
-                 urg={} sev={} cert={} resp={} epicenter=({},{}) radius={}x10m ttl={}s \
-                 ts={} key=0x{:08x} tlv[{}B]",
+                 urg={} sev={} cert={} resp={} ts={} key=0x{:08x} tlv[{}B]",
                 consts::VERSION,
                 self.event_id,
                 self.seq,
@@ -1215,10 +1372,6 @@ impl core::fmt::Display for AlertOwned {
                 self.severity,
                 self.certainty,
                 self.response,
-                self.epicenter_lat,
-                self.epicenter_lon,
-                self.radius_10m,
-                self.ttl_s,
                 self.timestamp_s,
                 self.key_id,
                 self.tlv.len(),

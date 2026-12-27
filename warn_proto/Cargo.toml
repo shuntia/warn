@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib", "staticlib"]
 
 [dependencies]
 ed25519-dalek = { version = "2.2.0", default-features = false }
+phf = { version = "0.14.0", default-features = false, features = ["macros"] }
 thiserror = { version = "2.0.18", default-features = false }
 zerocopy = {
   version = "0.8.52",
@@ -23,7 +24,7 @@ default = ["std"]
 # Heap-allocating APIs (e.g. `Alert::to_bytes`) without requiring full `std`.
 alloc = ["ed25519-dalek/alloc"]
 # Full standard library: enables `alloc` APIs plus the `std` paths of deps.
-std = ["alloc", "ed25519-dalek/std", "thiserror/std", "zerocopy/std"]
+std = ["alloc", "ed25519-dalek/std", "phf/std", "thiserror/std", "zerocopy/std"]
 
 esp32 = ["alloc", "ed25519-dalek/fast"]
 # Provide a `#[global_allocator]` that forwards to the C runtime's `malloc`/`free`.

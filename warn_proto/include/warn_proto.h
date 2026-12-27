@@ -57,7 +57,6 @@ typedef struct WarnAlertFields {
     uint64_t timestamp_s;
     uint32_t event_id;
     uint16_t seq;
-    uint16_t ttl_s;
     uint8_t  hazard_major;
     uint8_t  hazard_minor;
     uint8_t  urgency;
@@ -66,10 +65,6 @@ typedef struct WarnAlertFields {
     uint8_t  response;
     uint64_t onset_s;
     uint64_t expiry_s;
-    uint64_t effective_time_s;
-    int32_t  epicenter_lat;
-    int32_t  epicenter_lon;
-    uint16_t radius_10m;
     uint32_t key_id;
 } WarnAlertFields;
 
@@ -135,7 +130,6 @@ typedef struct WarnAncestralInfo {
     uint64_t timestamp_s;
     uint32_t event_id;
     uint16_t seq;
-    uint16_t ttl_s;
     uint8_t  hazard_major;
     uint8_t  hazard_minor;
     uint8_t  urgency;
@@ -144,10 +138,6 @@ typedef struct WarnAncestralInfo {
     uint8_t  response;
     uint64_t onset_s;
     uint64_t expiry_s;
-    uint64_t effective_time_s;
-    int32_t  epicenter_lat;
-    int32_t  epicenter_lon;
-    uint16_t radius_10m;
 } WarnAncestralInfo;
 
 /* Extract basic, UNVERIFIED info from a raw packet (no key, no signature check).
@@ -182,19 +172,19 @@ void warn_string_free(char *s);
 
 bool is_alert(const Flags *flags);
 
-void set_alert(Flags flags, bool alert);
+void set_alert(Flags *flags, bool alert);
 
 bool is_update(const Flags *flags);
 
-void set_update(Flags flags, bool update);
+void set_update(Flags *flags, bool update);
 
 bool is_cancel(const Flags *flags);
 
-void set_cancel(Flags flags, bool cancel);
+void set_cancel(Flags *flags, bool cancel);
 
 bool is_test(const Flags *flags);
 
-void set_test(Flags flags, bool test);
+void set_test(Flags *flags, bool test);
 
 /* ---- TLV reading ------------------------------------------------------- */
 
@@ -202,7 +192,9 @@ typedef enum WarnTlvKind {
     WarnTlvKind_Unused = 0,
     WarnTlvKind_HazardName = 1,
     WarnTlvKind_Polygon = 2,
-    WarnTlvKind_Replaces = 3
+    WarnTlvKind_Replaces = 3,
+    WarnTlvKind_Same = 4,
+    WarnTlvKind_Circle = 5
 } WarnTlvKind;
 
 typedef struct WarnPolygonPoint {
@@ -219,6 +211,11 @@ typedef struct WarnTlvElement {
     size_t polygon_len;
     uint32_t replaces[16];            /* Replaces: [0..replaces_len)       */
     size_t replaces_len;
+    uint32_t same[16];                /* Same: [0..same_len)               */
+    size_t same_len;
+    int32_t circle_lat;               /* Circle: epicenter, 100 nanodeg     */
+    int32_t circle_lon;
+    uint16_t circle_radius_10m;       /* Circle: radius, 10 m units         */
 } WarnTlvElement;
 
 /* Opaque TLV cursor. Initialise with warn_tlv_reader_init; do not touch fields. */
@@ -264,6 +261,11 @@ WarnStatus warn_tlv_builder_polygon(WarnTlvBuilder *b,
                                     const WarnPolygonPoint *points, size_t n);
 WarnStatus warn_tlv_builder_replaces(WarnTlvBuilder *b,
                                      const uint32_t *ids, size_t n);
+WarnStatus warn_tlv_builder_same(WarnTlvBuilder *b,
+                                 const uint32_t *codes, size_t n);
+WarnStatus warn_tlv_builder_circle(WarnTlvBuilder *b,
+                                   int32_t lat, int32_t lon,
+                                   uint16_t radius_10m);
 
 #ifdef __cplusplus
 } /* extern "C" */
