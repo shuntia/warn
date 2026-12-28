@@ -8,4 +8,4 @@ Notice: This crate is intended to be a PoC for the WARN format at this point.
 
 
 This crate hosts all of the components responsible for reading and writing WARN packets.
-In addition to that, it provides 
+In addition to that, it provides tooling to be able to safely verify the WARN packets with a given signature.
