@@ -944,7 +944,7 @@ impl<'payload> AncestralWarn<'payload> {
     /// (e.g. index it by `event_id`) before a verifying [`AncestralWarn::upgrade_with`].
     /// Returns `None` for non-ALERT packets or bodies too short to frame one.
     pub fn peek_alert(&self) -> Option<Alert<'payload>> {
-        match self.upgrade_unsigned() {
+        match self.upgrade_unchecked() {
             Ok(WarnPacket::Alert(a)) => Some(a),
             Err(_) => None,
         }
@@ -1029,7 +1029,7 @@ impl<'payload> AncestralWarn<'payload> {
     /// Verify signature and upgrade packet
     ///
     /// NOTE: AncestralWarn does not manage keys.
-    pub fn upgrade_with(self, key: VerifyingKey) -> Result<WarnPacket<'payload>, UpgradeError> {
+    pub fn upgrade_with(self, key: &VerifyingKey) -> Result<WarnPacket<'payload>, UpgradeError> {
         // Assertions
         // Magic
         if self.magic != *b"WARN" {
@@ -1048,17 +1048,17 @@ impl<'payload> AncestralWarn<'payload> {
             return Err(UpgradeError::Signature(e));
         };
 
-        self.upgrade_unsigned()
+        self.upgrade_unchecked()
     }
 
     #[inline]
     #[doc(hidden)]
-    /// Upgrade AncestralWarn into an actual WARN packet. DO NOT use this unless you know what you
-    /// are doing.
+    /// Upgrade AncestralWarn into an actual WARN packet without verifying the signature.
+    /// zerocopy checks for memory safety, but this function does not verify the signature.
     ///
     /// NOTE: This does NOT check if the packet is valid. If you intend to use this method, you have
     /// been warned.
-    fn upgrade_unsigned(self) -> Result<WarnPacket<'payload>, UpgradeError> {
+    fn upgrade_unchecked(self) -> Result<WarnPacket<'payload>, UpgradeError> {
         if U16le::try_ref_from_prefix(self.unknown)
             .map_err(|e| match e {
                 ConvertError::Size(_) => DecodeError::Size,
@@ -1178,6 +1178,18 @@ impl Alert<'_> {
             expiry_s: U64le::new(self.expiry_s),
         }
     }
+
+    pub fn decode_with<'a>(bytes: &'a [u8], key: &VerifyingKey) -> Result<Alert<'a>, UpgradeError> {
+        match AncestralWarn::try_from(bytes)?.upgrade_with(key)? {
+            WarnPacket::Alert(a) => Ok(a),
+        }
+    }
+
+    pub fn decode_unchecked(bytes: &[u8]) -> Result<Alert<'_>, UpgradeError> {
+        match AncestralWarn::try_from(bytes)?.upgrade_unchecked()? {
+            WarnPacket::Alert(a) => Ok(a),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1243,7 +1255,11 @@ impl core::fmt::Display for Same {
 
 impl core::fmt::Display for Circle {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "(({}, {}), r={}x10m)", self.lat, self.lon, self.radius_10m)
+        write!(
+            f,
+            "(({}, {}), r={}x10m)",
+            self.lat, self.lon, self.radius_10m
+        )
     }
 }
 

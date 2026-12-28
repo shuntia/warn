@@ -128,13 +128,15 @@ impl From<crate::Flags> for Flags {
     }
 }
 
-/// SAFETY: flags must be non-null.
+/// # Safety
+/// `flags` must be a valid pointer to an initialized `Flags`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn is_alert(flags: *const Flags) -> bool {
     (unsafe { *flags }).0 & (1 << 15) != 0
 }
 
-/// SAFETY: flags must be non-null.
+/// # Safety
+/// `flags` must be a valid pointer to an initialized `Flags`, with exclusive access.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn set_alert(flags: *mut Flags, alert: bool) {
     if alert {
@@ -144,13 +146,15 @@ pub unsafe extern "C" fn set_alert(flags: *mut Flags, alert: bool) {
     }
 }
 
-/// SAFETY: flags must be non-null.
+/// # Safety
+/// `flags` must be a valid pointer to an initialized `Flags`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn is_update(flags: *const Flags) -> bool {
     (unsafe { *flags }).0 & (1 << 14) != 0
 }
 
-/// SAFETY: flags must be non-null.
+/// # Safety
+/// `flags` must be a valid pointer to an initialized `Flags`, with exclusive access.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn set_update(flags: *mut Flags, update: bool) {
     if update {
@@ -160,13 +164,15 @@ pub unsafe extern "C" fn set_update(flags: *mut Flags, update: bool) {
     }
 }
 
-/// SAFETY: flags must be non-null.
+/// # Safety
+/// `flags` must be a valid pointer to an initialized `Flags`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn is_cancel(flags: *const Flags) -> bool {
     (unsafe { *flags }).0 & (1 << 13) != 0
 }
 
-/// SAFETY: flags must be non-null.
+/// # Safety
+/// `flags` must be a valid pointer to an initialized `Flags`, with exclusive access.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn set_cancel(flags: *mut Flags, cancel: bool) {
     if cancel {
@@ -176,13 +182,15 @@ pub unsafe extern "C" fn set_cancel(flags: *mut Flags, cancel: bool) {
     }
 }
 
-/// SAFETY: flags must be non-null.
+/// # Safety
+/// `flags` must be a valid pointer to an initialized `Flags`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn is_test(flags: *const Flags) -> bool {
     (unsafe { *flags }).0 & (1 << 12) != 0
 }
 
-/// SAFETY: flags must be non-null.
+/// # Safety
+/// `flags` must be a valid pointer to an initialized `Flags`, with exclusive access.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn set_test(flags: *mut Flags, test: bool) {
     if test {
@@ -427,7 +435,7 @@ pub unsafe extern "C" fn warn_alert_decode_verify(
         Err(e) => return e.into(),
     };
 
-    let packet = match ancestral.upgrade_with(vk) {
+    let packet = match ancestral.upgrade_with(&vk) {
         Ok(p) => p,
         Err(e) => return upgrade_err_to_status(e),
     };

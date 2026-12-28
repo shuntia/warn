@@ -8,7 +8,6 @@ use oasiscap::v1dot2;
 use warn_proto::{Alert, AlertOwned, AncestralWarn, TlvBuilder, TlvElementOwned, WarnPacket};
 
 mod converter;
-mod ipaws;
 
 use converter::Converter;
 
@@ -65,7 +64,7 @@ fn warn_wire_bytes(alert: &AlertOwned, sk: &SigningKey) -> Vec<u8> {
 /// accept can never be counted as a delivered byte figure.
 fn decodes_and_verifies(bytes: &[u8], vk: &VerifyingKey) -> Result<(), String> {
     let ancestral = AncestralWarn::try_from(bytes).map_err(|e| format!("framing: {e}"))?;
-    match ancestral.upgrade_with(*vk) {
+    match ancestral.upgrade_with(vk) {
         Ok(WarnPacket::Alert(_)) => Ok(()),
         Err(e) => Err(format!("upgrade: {e}")),
     }
@@ -185,7 +184,10 @@ pub fn main() {
                 // fail here because they were emitted without the ALERT type
                 // bit, so their byte counts described undeliverable packets.
                 if let Err(e) = decodes_and_verifies(&bytes, &verifying_key) {
-                    let id = parsed.as_ref().map(|a| a.identifier.as_ref()).unwrap_or("?");
+                    let id = parsed
+                        .as_ref()
+                        .map(|a| a.identifier.as_ref())
+                        .unwrap_or("?");
                     panic!("alert {id} produced a packet no receiver can decode: {e}");
                 }
                 if alert.flags.is_update() {
