@@ -8,7 +8,7 @@
 This repository contains a piloting implementation for WARN, an experimental binary format for use in emergency alert dissemination.
 If you came to this repository seeking the protocol's implementation, you are probably looking for `warn_proto`.
 
-Compared to CAP, which spans up to hundreds of kilobytes with an unbounded limit, WARN is a constrained format that fits under 255B.
+Compared to CAP, which spans up to hundreds of kilobytes with an unbounded limit, WARN is a constrained format that reasonably fits under 255B.
 The idea is to preserve only the information needed for the first response, and leave the others out. Hence, it drops a large amount of information compared to the catch-all style of CAP.
 
 The structure is simple enough for constrained embedded devices to make use of it, since most of the data is "copied" rather than "parsed" other than the crypto, which may stress low-end chips depending on performance and memory limits.
@@ -22,14 +22,14 @@ The ordered layout is as follows:
 
 Hence the smallest possible size is 112B. Please see the reference implementation for the field names.
 
-## Security+Safety
+## Security and Safety
 
-The only portions read before analyzing the content is the magic, version, length, key ID. Then, it checks the whole packet from start to finish (other than the signature, of course) with the corresponding pk.
+The only fields read before signature verification are the magic, version, length and key ID. Then, it checks the whole packet from start to finish (other than the signature, of course) with the corresponding public key.
 The data is packed according to the type, so there should be minimal difficulty dealing with alignment issues.
 
 ## Completeness
 
-Many fields such as the minor alert fields are not complete with the corresponding alert types.
+The hazard type listings are incomplete.
 
 ## Benchmarks/CAP2WARN
 
